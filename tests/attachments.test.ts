@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { localDate } from "../src/mail-format";
 import { attachmentBlock, importAttachments, safeEmlName, findSameAttachment } from "../src/attachments";
 
 const file = (name: string, content = "From: test@example.com\r\nSubject: Test\r\n\r\nOrigineel café\r\n") => ({name, arrayBuffer: async () => new TextEncoder().encode(content).buffer});
@@ -40,9 +41,44 @@ describe("originele mail als attachment",()=>{
   const before=f.text();await importAttachments([input],"map",f.store,new Date(2026,9,24),{eventNoteV1:true,preview:true});
   expect(f.text()).toBe(before);expect(f.binaries.size).toBe(1);
  });
- it("enriches its Event Note preview once without a From header or rewriting a human link",async()=>{
-  const f=fixture(),input=file("event.eml","Subject: Example\r\n\r\nBody\r\n");
+ it("distinguishes same-subject cards by sender and the last mail hop without enabling previews",async()=>{
+  const f=fixture();
+  const first=file("same.eml",[
+   "Received: by mailbox.example (queued; 1 Dec local);",
+   " Tue, 1 Dec 2026 10:12:00 +0100 (gateway; local time)",
+   "Received: by relay.example; Tue, 1 Dec 2026 09:00:00 +0100",
+   'From: "Zoë [[note]] %%Team%%" <zoe@example.com>',
+   "Date: Mon, 30 Nov 2026 16:00:00 +0100",
+   "Subject: Same subject","","First message"
+  ].join("\r\n"));
+  const second=file("same.eml",[
+   "Received: by mailbox.example; 1",
+   "From: alex@example.com",
+   "Date: Tue, 1 Dec 2026 11:25:00 +0100",
+   "Subject: Same subject","","Second message"
+  ].join("\r\n"));
+
+  const result=await importAttachments([first,second],"map",f.store,when,{eventNoteV1:true});
+
+  expect(result.added).toBe(2);
+  const local=(hour:number,minute:number)=>localDate(new Date(Date.UTC(2026,11,1,hour,minute)));
+  const text=f.text();
+  expect(text).toContain(`**Mail · Same subject**  \n> From Zoë &#91;&#91;note&#93;&#93; &#37;&#37;Team&#37;&#37; &#60;zoe@example.com&#62; · Received ${local(9,12)}  \n> [[same.eml]]`);
+  expect(text).toContain(`**Mail · Same subject**  \n> From alex@example.com · Sent ${local(10,25)}  \n> [[same (2).eml]]`);
+  expect(text).not.toContain("outlook-drop-preview:");
+ });
+ it("omits impossible or incomplete mail header dates",async()=>{
+  const f=fixture(),input=file("event.eml",[
+   "Received: by mailbox.example; Mon, 30 Feb 2026 10:12:00 +0100",
+   "Date: 1","Subject: Example","","Body"
+  ].join("\r\n"));
   await importAttachments([input],"map",f.store,when,{eventNoteV1:true});
+  expect(f.text()).toContain("**Mail · Example**\n> [[event.eml]]");
+ });
+ it("enriches its Event Note preview once without a From header or rewriting a human link",async()=>{
+  const f=fixture(),input=file("event.eml","Subject: Example\r\nDate: 1\r\n\r\nBody\r\n");
+  await importAttachments([input],"map",f.store,when,{eventNoteV1:true});
+  expect(f.text()).toContain("**Mail · Example**\n> [[event.eml]]");
   await importAttachments([input],"map",f.store,when,{eventNoteV1:true,preview:true});
   const before=f.text();await importAttachments([input],"map",f.store,when,{eventNoteV1:true,preview:true});
   expect(f.text()).toBe(before);expect(before.match(/activity-message\|agent/g)).toHaveLength(1);

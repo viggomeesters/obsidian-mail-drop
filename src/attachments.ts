@@ -1,8 +1,9 @@
 import {attachmentFilename, NameMode, numberedFilename, sameImportName} from "./naming";
-import {failedPreview, legacyFailedPreview, parseMail, renderMailPreview} from "./mail-preview";
+import {failedPreview, legacyFailedPreview, mailAddress, parseMail, renderMailPreview} from "./mail-preview";
 import {inlineImageFiles,mailFiles} from "./mail-files";
 import {localDate,mailTitle,mailLiteral} from "./mail-format";
 import {createHash} from "node:crypto";
+import type {Email} from "postal-mime";
 /** Keep original bytes unchanged; previews and extracted files are separate derivatives. */
 export interface MailFile {name:string;arrayBuffer():Promise<ArrayBuffer>;}
 export interface AttachmentStore {
@@ -50,7 +51,7 @@ async function saveFile(original:string,bytes:ArrayBuffer,folder:string,store:At
  }
  throw Error("No available filename found.");
 }
-interface Record {subject?:string;link:string;preview?:string;positionedPreview?:string;extras:string[];inlineImages:string[];hasInlineImages?:boolean;placeholders?:Map<string,string>;id:string;}
+interface Record {subject?:string;metadata?:string;link:string;preview?:string;positionedPreview?:string;extras:string[];inlineImages:string[];hasInlineImages?:boolean;placeholders?:Map<string,string>;id:string;}
 const previewStart=/^\s*> \[!quote(?:\|outlook-mail)?\]- (?:Mailinhoud|Email content|Mail ·)/;
 function extrasBlock(record:Record):string {
  return `\n\n<!-- outlook-drop-attachments:${record.id} -->\nAttachments: ${record.extras.join(" · ")}\n<!-- /outlook-drop-attachments -->\n`;
@@ -61,9 +62,52 @@ function eventDetails(record:Record,preview=true,extras=record.extras,images=rec
  if(images.length&&!(body&&record.positionedPreview))lines.push("",...images);
  return lines.length?`>\n> > [!info]- Meer\n`+lines.map(line=>line?`> > ${line}`:"> >").join("\n")+"\n":"";
 }
+function withoutHeaderComments(value:string):string {
+ const parts:string[]=[];
+ let depth=0,quoted=false;
+ for(const [part] of value.matchAll(/\\.|[()"]|[^\\()"]+|\\/g)) {
+  if(depth) {
+   if(part==="(")depth++;
+   if(part===")")depth--;
+  } else if(!quoted&&part==="(") {
+   depth++;
+   parts.push(" ");
+  } else {
+   if(part==='"')quoted=!quoted;
+   parts.push(part);
+  }
+ }
+ return parts.join("");
+}
+const mailMonths=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function headerDate(value:string):number {
+ // Date.parse alone accepts malformed dates and rolls impossible days into the next month.
+ const date=value.trim().replace(/\s+/g," ");
+ const match=date.match(/^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),? )?(\d{1,2}) ([A-Za-z]{3}) (\d{2,4}) (?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)? (?:[+-](?:[01]\d|2[0-3])[0-5]\d|[A-Za-z]{1,3})$/i);
+ if(!match)return NaN;
+ const [,day,month,year]=match;
+ const monthNumber=mailMonths.indexOf(month.toLowerCase())+1;
+ let fullYear=Number(year);
+ if(year.length===2)fullYear+=fullYear<50?2000:1900;
+ if(!monthNumber||Number(day)<1||Number(day)>new Date(Date.UTC(fullYear,monthNumber,0)).getUTCDate())return NaN;
+ return Date.parse(date);
+}
+function eventMetadata(mail:Email):string {
+ const sender=mail.from?mailAddress(mail.from).replace(/[\p{Cc}\s]+/gu," ").trim():"";
+ // SMTP receivers prepend trace headers. The top entry is the last recorded hop.
+ const trace=withoutHeaderComments(mail.headers.find(header=>header.key==="received")?.value??"");
+ const separator=trace.lastIndexOf(";");
+ const received=separator<0?NaN:headerDate(trace.slice(separator+1));
+ const sent=headerDate(withoutHeaderComments(mail.headers.find(header=>header.key==="date")?.value??""));
+ const time=Number.isFinite(received)?`Received ${localDate(new Date(received))}`:
+  Number.isFinite(sent)?`Sent ${localDate(new Date(sent))}`:"";
+ const from=mailLiteral(sender).replace(/[%=$^:]/g,char=>`&#${char.charCodeAt(0)};`);
+ return [from?`From ${from}`:"",time].filter(Boolean).join(" · ");
+}
 function eventBlock(record:Record,when:Date):string {
  const time=Number.isFinite(when.getTime())?`${String(when.getHours()).padStart(2,"0")}:${String(when.getMinutes()).padStart(2,"0")}`:"—";
- return `> [!activity-message|agent] Mail Drop <span class="activity-meta">${time} · Obsidian</span>\n> <!-- viggobsidian:activity:v1 kind=result goal=mail-import-${record.id.slice(0,16)} -->\n> <!-- outlook-drop-event:${record.id} -->\n> **${mailTitle(record.subject)}**\n> ${record.link}\n`+eventDetails(record)+`> <!-- /outlook-drop-event:${record.id} -->\n`;
+ const metadata=record.metadata?`  \n> ${record.metadata}  `:"";
+ return `> [!activity-message|agent] Mail Drop <span class="activity-meta">${time} · Obsidian</span>\n> <!-- viggobsidian:activity:v1 kind=result goal=mail-import-${record.id.slice(0,16)} -->\n> <!-- outlook-drop-event:${record.id} -->\n> **${mailTitle(record.subject)}**${metadata}\n> ${record.link}\n`+eventDetails(record)+`> <!-- /outlook-drop-event:${record.id} -->\n`;
 }
 function replaceEventImagePlaceholders(existing:string,record:Record,missing:Set<string>):string {
  if(!record.placeholders?.size||!missing.size)return existing;
@@ -91,6 +135,7 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
     try {
      const mail=await parseMail(bytes);
      record.subject=mail.subject?.trim()||"No subject";
+     if(options.eventNoteV1)record.metadata=eventMetadata(mail);
      if(options.preview)try {
       const referenced=new Set<string>();
       record.preview=renderMailPreview(mail,referenced);
