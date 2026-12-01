@@ -5,8 +5,10 @@ import {randomUUID} from "node:crypto";
 import {localDate,mailLiteral as literal,mailTitle} from "./mail-format";
 import type {Email} from "postal-mime";
 
-function address(value:{name?:string;address?:string}):string {
- return value.name?`${value.name} <${value.address??""}>`:value.address??"";
+export function mailAddress(value:{name?:string;address?:string}):string {
+ const name=value.name?.trim();
+ const address=value.address?.trim();
+ return name&&address?`${name} <${address}>`:name||address||"";
 }
 export async function mailPreview(bytes:ArrayBuffer):Promise<string> {
  return renderMailPreview(await parseMail(bytes));
@@ -16,9 +18,9 @@ export async function parseMail(bytes:ArrayBuffer):Promise<Email> {
 }
 export function renderMailPreview(mail:Email,inlineCids?:Set<string>,embeds?:ReadonlyMap<string,string>,placeholders?:Map<string,string>):string {
  const fields=[
-  ["From",mail.from?address(mail.from):""],
-  ["To",(mail.to??[]).map(address).join(", ")],
-  ["Cc",(mail.cc??[]).map(address).join(", ")],
+  ["From",mail.from?mailAddress(mail.from):""],
+  ["To",(mail.to??[]).map(mailAddress).join(", ")],
+  ["Cc",(mail.cc??[]).map(mailAddress).join(", ")],
   ["Subject",mail.subject?.trim()||"No subject"],
   ["Date",mail.date?localDate(mail.date):""]
  ].filter(([,value])=>value);
