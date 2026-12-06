@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 — unreleased
+## 0.11.0 — 2026-12-06
 
 - Show the sender and receipt time on new Event Note mail cards. Show the sent time when the EML has no usable receipt timestamp.
 - Save referenced inline raster images locally and show them in email previews. Reimporting an existing generated Event Note can add the missing images without replacing its text.
