@@ -1,6 +1,6 @@
 import {attachmentFilename, NameMode, numberedFilename, sameImportName} from "./naming";
 import {failedPreview, legacyFailedPreview, mailAddress, parseMail, renderMailPreview} from "./mail-preview";
-import {inlineImageFiles,mailFiles} from "./mail-files";
+import {inlineImageBudget,inlineImageFiles,mailFiles} from "./mail-files";
 import {localDate,mailTitle,mailLiteral} from "./mail-format";
 import {createHash} from "node:crypto";
 import type {Email} from "postal-mime";
@@ -121,7 +121,8 @@ function replaceEventImagePlaceholders(existing:string,record:Record,missing:Set
  }
  return lines.join("");
 }
-export async function importAttachments(files:MailFile[],folder:string,store:AttachmentStore,when=new Date(),options:{nameMode?:NameMode;preview?:boolean;extract?:boolean;author?:string;eventNoteV1?:boolean}={}) {
+export async function importAttachments(files:MailFile[],folder:string,store:AttachmentStore,when=new Date(),options:{nameMode?:NameMode;preview?:boolean;extract?:boolean;author?:string;eventNoteV1?:boolean;inlineImageLimits?:{count:number;bytes:number}}={}) {
+ const budget=inlineImageBudget(options.inlineImageLimits);
  const records:Record[]=[],failures:{name:string;error:unknown}[]=[],previewFailures:string[]=[],extractionFailures:{name:string;error:unknown}[]=[];
  for(const file of files) {
   try {
@@ -141,7 +142,7 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
       record.preview=renderMailPreview(mail,referenced);
       const byFile=new Map<string,string>();
       const byCid=new Map<string,string>();
-      const images=inlineImageFiles(mail,referenced);
+      const images=inlineImageFiles(mail,referenced,budget);
       record.hasInlineImages=images.length>0;
       for(const image of images) {
        try {
@@ -268,5 +269,5 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
    return current;
   });
  }catch(error){throw Error(`Email saved (${records.map(r=>r.link).join(", ")}), but its note link could not be added. Drag the email again to retry. ${String(error)}`);}
- return {added,enriched,reused:records.length-added,failures,previewFailures,extractionFailures};
+ return {added,enriched,reused:records.length-added,failures,previewFailures,extractionFailures,skippedInlineImages:budget.skipped.size};
 }
