@@ -62,8 +62,8 @@ export function renderMailPreview(mail:Email,inlineCids?:Set<string>,embeds?:Rea
   }
  }}}).trim();
  let html="";
- // With plain text present, HTML is only needed to collect cid references.
- if(mail.html&&(!plain||(inlineCids&&/cid:/i.test(mail.html)))) {
+ // With plain text present, HTML is only needed to collect cid references (also entity-encoded ones).
+ if(mail.html&&(!plain||(inlineCids&&/cid/i.test(mail.html)))) {
   try{html=htmlText();}catch(error){if(!plain)throw error;}
  }
  const text=plain||html||"This email has no readable text. Open the original file for its full contents.";

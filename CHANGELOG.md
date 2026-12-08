@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1 — 2026-12-08
+
+- Limit inline preview images to 50 distinct files and 10 MB per drop; show a notice when images are skipped. The original email remains complete.
+- Parse an email's HTML alongside its plain text only when it may contain inline-image references.
+
 ## 0.11.0 — 2026-12-06
 
 - Show the sender and receipt time on new Event Note mail cards. Show the sent time when the EML has no usable receipt timestamp.

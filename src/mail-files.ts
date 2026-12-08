@@ -25,16 +25,19 @@ function rasterExtension(mimeType:string,bytes:Buffer):string|undefined {
 }
 
 /** One drop writes at most this many distinct inline images, in total at most this many bytes. */
-export const inlineImageLimits={count:50,bytes:10*1024*1024};
-export function inlineImageFiles(mail:Email,referenced:Set<string>,limits=inlineImageLimits,skipped={count:0}):Array<ExtractedMailFile&{contentId:string}> {
+export const inlineImageLimits=Object.freeze({count:50,bytes:10*1024*1024});
+/** Shared across all emails of one drop; `skipped` holds distinct image file names that were not written. */
+export interface InlineImageBudget {count:number;bytes:number;names:Set<string>;total:number;skipped:Set<string>;}
+export function inlineImageBudget(limits:{count:number;bytes:number}=inlineImageLimits):InlineImageBudget {
+ return {count:limits.count,bytes:limits.bytes,names:new Set(),total:0,skipped:new Set()};
+}
+export function inlineImageFiles(mail:Email,referenced:Set<string>,budget=inlineImageBudget()):Array<ExtractedMailFile&{contentId:string}> {
  const parts=new Map<string,Email["attachments"][number]|null>();
  for(const part of mail.attachments) {
   const id=part.contentId?.trim().replace(/^<(.+)>$/,"$1");
   if(id&&referenced.has(id))parts.set(id,parts.has(id)?null:part);
  }
  const images:Array<ExtractedMailFile&{contentId:string}>=[];
- const names=new Set<string>();
- let total=0;
  for(const id of referenced) {
   const part=parts.get(id);
   if(!part)continue;
@@ -44,9 +47,9 @@ export function inlineImageFiles(mail:Email,referenced:Set<string>,limits=inline
   if(!extension)continue;
   const digest=createHash("sha256").update(content).digest("hex").slice(0,24);
   const name=`inline-${digest}.${extension}`;
-  if(!names.has(name)) {
-   if(names.size>=limits.count||total+content.byteLength>limits.bytes){skipped.count++;continue;}
-   names.add(name);total+=content.byteLength;
+  if(!budget.names.has(name)) {
+   if(budget.names.size>=budget.count||budget.total+content.byteLength>budget.bytes){budget.skipped.add(name);continue;}
+   budget.names.add(name);budget.total+=content.byteLength;
   }
   images.push({name,bytes,contentId:id});
  }
