@@ -122,6 +122,7 @@ function replaceEventImagePlaceholders(existing:string,record:Record,missing:Set
  return lines.join("");
 }
 export async function importAttachments(files:MailFile[],folder:string,store:AttachmentStore,when=new Date(),options:{nameMode?:NameMode;preview?:boolean;extract?:boolean;author?:string;eventNoteV1?:boolean}={}) {
+ let skippedInlineImages=0;
  const records:Record[]=[],failures:{name:string;error:unknown}[]=[],previewFailures:string[]=[],extractionFailures:{name:string;error:unknown}[]=[];
  for(const file of files) {
   try {
@@ -141,7 +142,9 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
       record.preview=renderMailPreview(mail,referenced);
       const byFile=new Map<string,string>();
       const byCid=new Map<string,string>();
-      const images=inlineImageFiles(mail,referenced);
+      const skipped={count:0};
+      const images=inlineImageFiles(mail,referenced,undefined,skipped);
+      skippedInlineImages+=skipped.count;
       record.hasInlineImages=images.length>0;
       for(const image of images) {
        try {
@@ -268,5 +271,5 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
    return current;
   });
  }catch(error){throw Error(`Email saved (${records.map(r=>r.link).join(", ")}), but its note link could not be added. Drag the email again to retry. ${String(error)}`);}
- return {added,enriched,reused:records.length-added,failures,previewFailures,extractionFailures};
+ return {added,enriched,reused:records.length-added,failures,previewFailures,extractionFailures,skippedInlineImages};
 }

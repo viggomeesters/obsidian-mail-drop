@@ -24,13 +24,17 @@ function rasterExtension(mimeType:string,bytes:Buffer):string|undefined {
  return undefined;
 }
 
-export function inlineImageFiles(mail:Email,referenced:Set<string>):Array<ExtractedMailFile&{contentId:string}> {
+/** One drop writes at most this many distinct inline images, in total at most this many bytes. */
+export const inlineImageLimits={count:50,bytes:10*1024*1024};
+export function inlineImageFiles(mail:Email,referenced:Set<string>,limits=inlineImageLimits,skipped={count:0}):Array<ExtractedMailFile&{contentId:string}> {
  const parts=new Map<string,Email["attachments"][number]|null>();
  for(const part of mail.attachments) {
   const id=part.contentId?.trim().replace(/^<(.+)>$/,"$1");
   if(id&&referenced.has(id))parts.set(id,parts.has(id)?null:part);
  }
  const images:Array<ExtractedMailFile&{contentId:string}>=[];
+ const names=new Set<string>();
+ let total=0;
  for(const id of referenced) {
   const part=parts.get(id);
   if(!part)continue;
@@ -40,6 +44,10 @@ export function inlineImageFiles(mail:Email,referenced:Set<string>):Array<Extrac
   if(!extension)continue;
   const digest=createHash("sha256").update(content).digest("hex").slice(0,24);
   const name=`inline-${digest}.${extension}`;
+  if(!names.has(name)) {
+   if(names.size>=limits.count||total+content.byteLength>limits.bytes){skipped.count++;continue;}
+   names.add(name);total+=content.byteLength;
+  }
   images.push({name,bytes,contentId:id});
  }
  return images;
