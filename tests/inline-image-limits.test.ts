@@ -45,7 +45,10 @@ describe("inline image limits",()=>{
   expect(renderMailPreview(withCid,found)).toContain("Plain body");
   expect([...found]).toEqual(["a"]);
   expect(convertSpy.calls).toBe(1);
-  const without=await parseMail(mail('<p>No images</p>',[]));
+  const encoded=await parseMail(mail('<img src="cid&#58;a">',[part("a","image/png",png)]));
+  const encodedFound=new Set<string>();renderMailPreview(encoded,encodedFound);
+  expect([...encodedFound]).toEqual(["a"]);
+  const without=await parseMail(mail('<p>We decide on an acid test.</p>',[]));
   convertSpy.calls=0;
   expect(renderMailPreview(without,new Set())).toContain("Plain body");
   expect(convertSpy.calls).toBe(0);

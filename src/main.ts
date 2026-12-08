@@ -252,7 +252,7 @@ export default class OutlookDropImporter extends Plugin {
    }
   },when,{nameMode:this.settings.nameMode,preview:this.settings.mailPreview,extract:this.settings.extractAttachments,author:this.settings.logAuthor,eventNoteV1:this.settings.eventNoteV1});
   if(result.previewFailures.length)new Notice("Email saved, but its text could not be read. Open the original file.",10000);
-  if(result.skippedInlineImages)new Notice(`Email saved; ${result.skippedInlineImages} inline image(s) were not saved because the email has too many or too large images. Open the original file to see them.`,10000);
+  if(result.skippedInlineImages)new Notice(`Email saved; ${result.skippedInlineImages} inline image(s) were not saved because the dropped email(s) contain too many or too large images. Open the original file to see them.`,10000);
   if(result.extractionFailures.length) {
    console.error("Email attachments:",result.extractionFailures);
    new Notice(`Email saved; ${result.extractionFailures.length} attachment(s) could not be saved separately. Drag the email again to retry.`,10000);
