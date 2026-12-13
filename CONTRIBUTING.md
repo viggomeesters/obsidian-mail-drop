@@ -4,7 +4,7 @@ Keep changes focused on local, explicit imports. Preserve original file bytes, h
 
 ## Verify
 
-Use Node.js 22.12+ for the standard plugin build. Complete native verification also requires macOS and Xcode Command Line Tools; packaging the manual archives uses Python 3.
+Use Node.js 22.12+ for the standard plugin build. Complete native verification also requires macOS and Xcode Command Line Tools; packaging the manual archives uses Python 3. Off macOS, `./scripts/check.sh` checks the plugin and prints `NOT VERIFIED` for the native receiver build and its self-tests; run `npm run verify` on a Mac before a release that changes `native/` (the shared check itself stops on a machine whose `~/.config/obsidian-plugin/dev-host` names another host).
 
 ```sh
 npm ci
