@@ -26,7 +26,7 @@ const adapter=new FileSystemAdapter();
 const vault={adapter,configDir:'.obsidian',getRoot:()=>folder('.'),getAbstractFileByPath:p=>entries.get(p),read:async f=>fs.readFile(path.join(root,f.path),'utf8'),readBinary:async f=>Uint8Array.from(await fs.readFile(path.join(root,f.path))).buffer,
  createBinary:async(p,bytes)=>{await fs.writeFile(path.join(root,p),new Uint8Array(bytes),{flag:'wx'});const f=new TFile(p,bytes.byteLength);entries.set(p,f);f.parent.children.push(f);return f;},
  process:async(f,update)=>{const p=path.join(root,f.path);await fs.writeFile(p,update(await fs.readFile(p,'utf8')));},};
-const app={vault,workspace:{onLayoutReady:cb=>cb(),iterateAllLeaves:()=>{},on:()=>({}),offref:()=>{}},metadataCache:{fileToLinktext:f=>f.name}};
+const app={vault,workspace:{onLayoutReady:cb=>cb(),iterateAllLeaves:()=>{},on:()=>({}),offref:()=>{}},metadataCache:{fileToLinktext:f=>f.name,getFileCache:()=>null}};
 class Plugin{constructor(app,manifest){this.app=app;this.manifest=manifest;}loadData(){return undefined;}async saveData(data){await fs.writeFile(path.join(pluginDir,'data.json'),JSON.stringify(data));}addSettingTab(){}register(fn){callbacks.push(fn);}registerDomEvent(doc){registeredDocuments.push(doc);}registerEvent(){}registerInterval(id){intervals.push(id);}}
 class PluginSettingTab{constructor(app,plugin){this.app=app;this.plugin=plugin;}}
 class Notice{constructor(message){notices.push(message);}hide(){}}

@@ -8,6 +8,7 @@ import {claimAttachmentDrop,delegateAttachmentLink} from "./link-rules";
 
 import {readSettings,defaultSettings,type MailDropSettings} from "./settings";
 import {installedReceiver} from "./receiver";
+import {isNavigationNote,navigationRefusal} from "./navigation";
 
 import {attachmentFilename, NameMode, numberedFilename} from "./naming";
 
@@ -212,6 +213,8 @@ export default class OutlookDropImporter extends Plugin {
    const note=this.app.vault.getAbstractFileByPath(event.path??"");
    if(!(note instanceof TFile)||note.extension!=="md")throw Error("The target note no longer exists. Drop the email onto an open note.");
    const files=await nativeMailFiles(event);
+   // The received copy is only a transfer; the email stays in the mail app.
+   if(this.isNavigation(note)){if(event.directory)await rm(event.directory,{recursive:true,force:true}).catch(()=>undefined);throw Error(navigationRefusal);}
    const saved=await this.importFiles(files,note,view,when);
    if(event.errors?.length)new Notice(event.errors.join(" "),10000);
    // Keep received originals recoverable whenever any import step fails.
@@ -230,7 +233,13 @@ export default class OutlookDropImporter extends Plugin {
   });
  }
 
+ private isNavigation(note:TFile):boolean {
+  return isNavigationNote(note.path,this.app.metadataCache.getFileCache(note)?.frontmatter);
+ }
+
  private async importFiles(files:MailFile[],note:TFile,view:MarkdownView|undefined,when:Date):Promise<boolean> {
+  // Never log mail on a navigation page: nothing is written, the drop is refused.
+  if(this.isNavigation(note)) throw Error(navigationRefusal);
   // Bind to the drop's file, even if the user changes panes during async reads.
   if(this.app.vault.getAbstractFileByPath(note.path)!==note) throw Error("The target note was moved or deleted. Drop the email onto the note again.");
   if(view?.file===note) await view.save();
