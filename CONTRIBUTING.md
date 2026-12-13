@@ -8,9 +8,15 @@ Use Node.js 22.12+ for the standard plugin build. Complete native verification a
 
 ```sh
 npm ci
-npm run verify
+./scripts/check.sh
 npm audit
 npm run package
+```
+
+`./scripts/check.sh` is the single check: the shared Obsidian plugin check (`scripts/check-obsidian.sh`: manifest, versions, lint, bundle, privacy) followed by `npm run verify`. Enable the pre-push hook once per clone so it runs before every push:
+
+```sh
+git config core.hooksPath .githooks
 ```
 
 The lockfile includes peer dependencies so the same plain `npm ci` works locally and in the Community scanner. The explicit Moment override keeps the checker’s transitive dependency patched; it does not change the runtime Obsidian API.
