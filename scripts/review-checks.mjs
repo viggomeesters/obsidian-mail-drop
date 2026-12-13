@@ -18,5 +18,11 @@ const tree=ts.createSourceFile('main.js',bundle,ts.ScriptTarget.Latest,true,ts.S
 function walk(node){if((ts.isCallExpression(node)||ts.isNewExpression(node))&&ts.isIdentifier(node.expression)&&['eval','Function'].includes(node.expression.text))throw new Error('Dynamic evaluation in release bundle.');ts.forEachChild(node,walk);}
 walk(tree);
 assert(!fs.readFileSync('styles.css','utf8').includes('!important'),'Review CSS override.');
+// The receiver is a macOS executable: its four self-tests run on macOS only.
+if(process.platform==='darwin'){
 for(const flag of ['--self-test','--pasteboard-self-test','--materialization-self-test','--materialization-flow-self-test'])execFileSync(path.resolve('outputs/obsidian-outlook-drop/outlook-file-promises'),[flag],{stdio:'inherit'});
 console.log('Manifest, release documentation, bundle AST and native checks passed.');
+}else{
+console.log(`NOT VERIFIED on ${process.platform}: the four native receiver self-tests need macOS.`);
+console.log('Manifest, release documentation and bundle AST checks passed; native checks skipped.');
+}
