@@ -25,4 +25,4 @@ Use a dedicated test vault with synthetic messages. Never develop or generate fi
 
 The official recommended Obsidian lint rules run with zero warnings. Do not globally suppress rules or remove tests to pass. Explain narrowly necessary compatibility choices; legacy settings rendering is retained for Obsidian 1.5.7 while search metadata is supplied for newer versions.
 
-Repository work uses the pinned `.go/` workflow and `AGENTS.md`. Keep task scope and evidence local to the repository. Do not commit private paths, mail, cookies, settings or local proof containing personal data. No GitHub Actions workflow is used.
+Repository work follows `AGENTS.md`: GitHub Issue → branch → `./scripts/check.sh` → review → PR → merge. Keep task scope and evidence local to the repository. Do not commit private paths, mail, cookies, settings or local proof containing personal data. No GitHub Actions workflow is used.
