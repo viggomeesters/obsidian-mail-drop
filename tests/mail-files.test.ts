@@ -240,12 +240,26 @@ describe("dubbele delen en de Meer-callout (#24)",()=>{
   await importAttachments([input],"map",f.store,when,{...options,eventNoteV1:true});
   const pngs=[...f.files.keys()].filter(path=>path.endsWith(".png"));
   expect(pngs).toHaveLength(1);
+  // The attachment's naming rule wins; the inline image links to that file.
+  expect(pngs[0]).toMatch(/photo-one\.png$/);
   expect(f.note()).toContain(`![[${pngs[0]}]]`);
   expect(f.note()).toContain(`Attachments: [[${pngs[0]}]]`);
   const first=f.note();
   await importAttachments([input],"map",f.store,when,{...options,eventNoteV1:true});
   expect([...f.files.keys()].filter(path=>path.endsWith(".png"))).toHaveLength(1);
   expect(f.note()).toBe(first);
+ });
+ it("houdt twee bijlagen met gelijke inhoud maar een andere naam allebei",async()=>{
+  const content=new TextEncoder().encode([
+   "Subject: Twins","MIME-Version: 1.0",'Content-Type: multipart/mixed; boundary="mixed"',"",
+   "--mixed","Content-Type: text/plain","","Body",
+   "--mixed","Content-Type: text/plain","Content-Disposition: attachment; filename=a.txt","","same",
+   "--mixed","Content-Type: text/plain","Content-Disposition: attachment; filename=b.txt","","same",
+   "--mixed--",""
+  ].join("\r\n")).buffer;
+  const f=fixture();
+  await importAttachments([{name:"twins.eml",arrayBuffer:async()=>content}],"map",f.store,when,{preview:true,extract:true});
+  expect([...f.files.keys()].filter(path=>path.endsWith(".txt")).sort()).toEqual(["map/a.txt","map/b.txt"]);
  });
  it("voegt een ontbrekende afbeelding toe aan de bestaande Meer-callout van een oudere kaart",async()=>{
   const f=fixture(),create=f.store.create;

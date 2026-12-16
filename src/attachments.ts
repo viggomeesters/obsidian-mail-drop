@@ -36,17 +36,17 @@ export async function findSameAttachment(original:string,bytes:ArrayBuffer,files
  }
  return undefined;
 }
-/** One file per content within a drop: a part that is both an attachment and an inline image is saved once. */
+/** Attachments saved in this drop by content: an inline image with the same bytes links to that file instead of a copy. */
 type SavedByContent=Map<string,string>;
 function contentKey(bytes:ArrayBuffer):string {
  return createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
 }
-async function saveFile(original:string,bytes:ArrayBuffer,folder:string,store:AttachmentStore,when:Date,mode:NameMode|undefined,mail=false,saved?:SavedByContent):Promise<string> {
+async function saveFile(original:string,bytes:ArrayBuffer,folder:string,store:AttachmentStore,when:Date,mode:NameMode|undefined,mail=false,saved?:{byContent:SavedByContent;reuse:boolean}):Promise<string> {
  const key=saved?contentKey(bytes):"";
- const earlier=saved?.get(key);
+ const earlier=saved?.reuse?saved.byContent.get(key):undefined;
  if(earlier)return earlier;
  const path=await savePath(original,bytes,folder,store,when,mode,mail);
- saved?.set(key,path);
+ if(saved&&!saved.reuse&&!saved.byContent.has(key))saved.byContent.set(key,path);
  return path;
 }
 async function savePath(original:string,bytes:ArrayBuffer,folder:string,store:AttachmentStore,when:Date,mode:NameMode|undefined,mail:boolean):Promise<string> {
@@ -156,6 +156,13 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
      const mail=await parseMail(bytes);
      record.subject=mail.subject?.trim()||"No subject";
      if(options.eventNoteV1)record.metadata=eventMetadata(mail);
+     // Attachments first, with the naming rule: an inline image with the same bytes then links to that file.
+     if(options.extract)for(const part of mailFiles(mail)) {
+      try {
+       const path=await saveFile(part.name,part.bytes,folder,store,when,options.nameMode,false,{byContent:saved,reuse:false});
+       const extra=store.link(path);if(!record.extras.includes(extra))record.extras.push(extra);
+      }catch(error){extractionFailures.push({name:part.name,error});}
+     }
      if(options.preview)try {
       const referenced=new Set<string>();
       record.preview=renderMailPreview(mail,referenced);
@@ -165,7 +172,7 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
       record.hasInlineImages=images.length>0;
       for(const image of images) {
        try {
-        const embed=byFile.get(image.name)??`!${store.link(await saveFile(image.name,image.bytes,folder,store,when,undefined,false,saved))}`;
+        const embed=byFile.get(image.name)??`!${store.link(await saveFile(image.name,image.bytes,folder,store,when,undefined,false,{byContent:saved,reuse:true}))}`;
         byFile.set(image.name,embed);
         byCid.set(image.contentId,embed);
        }catch(error){extractionFailures.push({name:image.name,error});}
@@ -178,12 +185,6 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
      }catch(error){
       console.error("Mail preview:",error);
       if(!record.preview){previewFailures.push(file.name);record.preview=failedPreview;}
-     }
-     if(options.extract)for(const part of mailFiles(mail)) {
-      try {
-       const path=await saveFile(part.name,part.bytes,folder,store,when,options.nameMode,false,saved);
-       const extra=store.link(path);if(!record.extras.includes(extra))record.extras.push(extra);
-      }catch(error){extractionFailures.push({name:part.name,error});}
      }
     }catch(error) {
      console.error("Mail content:",error);
