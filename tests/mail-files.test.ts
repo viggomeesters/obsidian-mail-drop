@@ -71,7 +71,9 @@ describe("inline rasterafbeeldingen",()=>{
   expect(result.added).toBe(0);
   expect(result.enriched).toBe(1);
   expect(f.note().match(/^> > !\[\[/gm)).toHaveLength(2);
-  expect(f.note().replace(/^>\n> > \[!info\]- Meer\n> >\n(?:> > !\[\[[^\n]+\n)+/gm,"")).toBe(old);
+  // Added to the card's own Meer callout, not in a second one.
+  expect(f.note().match(/\[!info\]- Meer/g)).toHaveLength(1);
+  expect(f.note().replace(/^> >\n(?:> > !\[\[[^\n]+\n)+(?=> <!-- \/outlook-drop-event)/gm,"")).toBe(old);
   const complete=f.note();
   await importAttachments([inlineInput],"map",f.store,new Date(2026,9,24),{eventNoteV1:true,preview:true});
   expect(f.note()).toBe(complete);
@@ -223,5 +225,42 @@ describe("losse mailbijlagen",()=>{
   const f=fixture();await importAttachments([input],"map",f.store,when,{preview:true});
   f.set(f.note().replace("> [!quote|outlook-mail]- Mail · Example Project - Team Event","> [!quote]- Mailinhoud"));
   const before=f.note();await importAttachments([input],"map",f.store,when,{preview:true});expect(f.note()).toBe(before);
+ });
+});
+describe("dubbele delen en de Meer-callout (#24)",()=>{
+ it("bewaart een deel dat zowel bijlage als inline afbeelding is maar één keer",async()=>{
+  const content=new TextEncoder().encode([
+   "Subject: Both","MIME-Version: 1.0",'Content-Type: multipart/related; boundary="related"',"",
+   "--related","Content-Type: text/html; charset=utf-8","",'<p>Before</p><img src="cid:both"><p>After</p>',
+   "--related","Content-Type: image/png","Content-ID: <both>","Content-Disposition: attachment; filename=Photo One.png","Content-Transfer-Encoding: base64","",png.toString("base64"),
+   "--related--",""
+  ].join("\r\n")).buffer;
+  const input={name:"both.eml",arrayBuffer:async()=>content};
+  const f=fixture();
+  await importAttachments([input],"map",f.store,when,{...options,eventNoteV1:true});
+  const pngs=[...f.files.keys()].filter(path=>path.endsWith(".png"));
+  expect(pngs).toHaveLength(1);
+  expect(f.note()).toContain(`![[${pngs[0]}]]`);
+  expect(f.note()).toContain(`Attachments: [[${pngs[0]}]]`);
+  const first=f.note();
+  await importAttachments([input],"map",f.store,when,{...options,eventNoteV1:true});
+  expect([...f.files.keys()].filter(path=>path.endsWith(".png"))).toHaveLength(1);
+  expect(f.note()).toBe(first);
+ });
+ it("voegt een ontbrekende afbeelding toe aan de bestaande Meer-callout van een oudere kaart",async()=>{
+  const f=fixture(),create=f.store.create;
+  const src=mixedInput("text/plain","Visible before\r\n[cid:position]\r\nVisible after");
+  f.store.create=async(p,b)=>{if(p.endsWith(".png"))throw Error("tijdelijke schrijffout");await create(p,b);};
+  await importAttachments([src],"map",f.store,when,{preview:true,eventNoteV1:true});
+  // An older card: no placeholder line for the image.
+  f.set(f.note().split("\n").filter(line=>!line.includes("cid:position")).join("\n"));
+  f.store.create=create;
+  await importAttachments([src],"map",f.store,when,{preview:true,eventNoteV1:true});
+  expect(f.note().match(/\[!info\]- Meer/g)).toHaveLength(1);
+  const card=f.note().slice(f.note().indexOf("[!info]- Meer"));
+  expect(card).toMatch(/^[^]*\n> >\n> > !\[\[[^\n]+\.png\]\]\n> <!-- \/outlook-drop-event:/);
+  const again=f.note();
+  await importAttachments([src],"map",f.store,when,{preview:true,eventNoteV1:true});
+  expect(f.note()).toBe(again);
  });
 });
