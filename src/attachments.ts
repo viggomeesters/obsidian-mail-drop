@@ -36,7 +36,20 @@ export async function findSameAttachment(original:string,bytes:ArrayBuffer,files
  }
  return undefined;
 }
-async function saveFile(original:string,bytes:ArrayBuffer,folder:string,store:AttachmentStore,when:Date,mode:NameMode|undefined,mail=false):Promise<string> {
+/** Attachments saved in this drop by content: an inline image with the same bytes links to that file instead of a copy. */
+type SavedByContent=Map<string,string>;
+function contentKey(bytes:ArrayBuffer):string {
+ return createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
+}
+async function saveFile(original:string,bytes:ArrayBuffer,folder:string,store:AttachmentStore,when:Date,mode:NameMode|undefined,mail=false,saved?:{byContent:SavedByContent;reuse:boolean}):Promise<string> {
+ const key=saved?contentKey(bytes):"";
+ const earlier=saved?.reuse?saved.byContent.get(key):undefined;
+ if(earlier)return earlier;
+ const path=await savePath(original,bytes,folder,store,when,mode,mail);
+ if(saved&&!saved.reuse&&!saved.byContent.has(key))saved.byContent.set(key,path);
+ return path;
+}
+async function savePath(original:string,bytes:ArrayBuffer,folder:string,store:AttachmentStore,when:Date,mode:NameMode|undefined,mail:boolean):Promise<string> {
  const reused=await store.findSame?.(original,bytes);
  if(reused)return reused;
  const base=mode&&mode!=="original"?attachmentFilename(original,mode,when):mail?safeEmlName(original):original;
@@ -56,11 +69,16 @@ const previewStart=/^\s*> \[!quote(?:\|outlook-mail)?\]- (?:Mailinhoud|Email con
 function extrasBlock(record:Record):string {
  return `\n\n<!-- outlook-drop-attachments:${record.id} -->\nAttachments: ${record.extras.join(" · ")}\n<!-- /outlook-drop-attachments -->\n`;
 }
-function eventDetails(record:Record,preview=true,extras=record.extras,images=record.inlineImages):string {
+function detailLines(record:Record,preview:boolean,extras:string[],images:string[]):string[] {
  const body=preview?(record.positionedPreview??record.preview):undefined;
  const lines=[...(extras.length?[`Attachments: ${extras.join(" · ")}`]:[]),...(body?[`<!-- outlook-drop-preview:${record.id} -->`,...body.trimEnd().split("\n").slice(1).map(line=>line.replace(/^> ?/,""))]:[])];
  if(images.length&&!(body&&record.positionedPreview))lines.push("",...images);
- return lines.length?`>\n> > [!info]- Meer\n`+lines.map(line=>line?`> > ${line}`:"> >").join("\n")+"\n":"";
+ return lines;
+}
+const quoted=(lines:string[]):string=>lines.map(line=>line?`> > ${line}`:"> >").join("\n")+"\n";
+function eventDetails(record:Record,preview=true,extras=record.extras,images=record.inlineImages):string {
+ const lines=detailLines(record,preview,extras,images);
+ return lines.length?`>\n> > [!info]- Meer\n`+quoted(lines):"";
 }
 function withoutHeaderComments(value:string):string {
  const parts:string[]=[];
@@ -123,6 +141,7 @@ function replaceEventImagePlaceholders(existing:string,record:Record,missing:Set
 }
 export async function importAttachments(files:MailFile[],folder:string,store:AttachmentStore,when=new Date(),options:{nameMode?:NameMode;preview?:boolean;extract?:boolean;author?:string;eventNoteV1?:boolean;inlineImageLimits?:{count:number;bytes:number}}={}) {
  const budget=inlineImageBudget(options.inlineImageLimits);
+ const saved:SavedByContent=new Map();
  const records:Record[]=[],failures:{name:string;error:unknown}[]=[],previewFailures:string[]=[],extractionFailures:{name:string;error:unknown}[]=[];
  for(const file of files) {
   try {
@@ -137,6 +156,13 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
      const mail=await parseMail(bytes);
      record.subject=mail.subject?.trim()||"No subject";
      if(options.eventNoteV1)record.metadata=eventMetadata(mail);
+     // Attachments first, with the naming rule: an inline image with the same bytes then links to that file.
+     if(options.extract)for(const part of mailFiles(mail)) {
+      try {
+       const path=await saveFile(part.name,part.bytes,folder,store,when,options.nameMode,false,{byContent:saved,reuse:false});
+       const extra=store.link(path);if(!record.extras.includes(extra))record.extras.push(extra);
+      }catch(error){extractionFailures.push({name:part.name,error});}
+     }
      if(options.preview)try {
       const referenced=new Set<string>();
       record.preview=renderMailPreview(mail,referenced);
@@ -146,7 +172,7 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
       record.hasInlineImages=images.length>0;
       for(const image of images) {
        try {
-        const embed=byFile.get(image.name)??`!${store.link(await saveFile(image.name,image.bytes,folder,store,when,undefined))}`;
+        const embed=byFile.get(image.name)??`!${store.link(await saveFile(image.name,image.bytes,folder,store,when,undefined,false,{byContent:saved,reuse:true}))}`;
         byFile.set(image.name,embed);
         byCid.set(image.contentId,embed);
        }catch(error){extractionFailures.push({name:image.name,error});}
@@ -159,12 +185,6 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
      }catch(error){
       console.error("Mail preview:",error);
       if(!record.preview){previewFailures.push(file.name);record.preview=failedPreview;}
-     }
-     if(options.extract)for(const part of mailFiles(mail)) {
-      try {
-       const saved=await saveFile(part.name,part.bytes,folder,store,when,options.nameMode);
-       const extra=store.link(saved);if(!record.extras.includes(extra))record.extras.push(extra);
-      }catch(error){extractionFailures.push({name:part.name,error});}
      }
     }catch(error) {
      console.error("Mail content:",error);
@@ -198,7 +218,9 @@ export async function importAttachments(files:MailFile[],folder:string,store:Att
        const missing=new Set(record.inlineImages.filter(image=>!existingLines.has(`> > ${image}`)));
        const filled=replaceEventImagePlaceholders(existing,record,missing);
        if(extras.length||needsPreview||missing.size||filled!==existing) {
-        const details=eventDetails(record,needsPreview,extras,[...missing]);
+        // Add to the card's own Meer callout when it has one, instead of nesting a second one.
+        const lines=detailLines(record,needsPreview,extras,[...missing]);
+        const details=!lines.length?"":/^> > \[!info\]- Meer\r?$/m.test(filled)?quoted(lines[0]===""?lines:["",...lines]):eventDetails(record,needsPreview,extras,[...missing]);
         current=current.slice(0,open)+filled+(existing.includes("\r\n")?details.replace(/\n/g,"\r\n"):details)+current.slice(close);enriched++;
        }
       }
